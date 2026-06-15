@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<!--
+  정사영과 오일러 표수 · 중심투영 라이브 실험실  (v2, 처음부터 재작성)
+  다면체 → 단위구 중심투영 · V−E+F=2 · Girard(ΣA=4π) · Descartes 각결손(Σδ=4π) · Gauss 사상 · Gauss–Bonnet
+  단일 HTML 파일. GitHub Pages: repo 루트에 index.html 로 올리면 https://<id>.github.io/<repo>/ 에서 열림.
+  구조: 중앙 상태(S) + 단일 requestAnimationFrame 렌더 루프(dirty 플래그). 모든 입력은 상태만 바꾸고 dirty=true.
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>정사영과 오일러 표수 · 중심투영 실험실</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#0b0d13; --panel:#12151e; --panel-2:#171b26; --line:#252a38;
+    --text:#e8ebf3; --muted:#8a90a3; --faint:#565d70;
+    --cyan:#46d6c2; --cyan-dim:rgba(70,214,194,.15);
+    --edge:#d2d8e6; --gold:#ffd16e; --violet:#9d83ff; --coral:#f2855c;
+    --shadow:0 1px 0 rgba(255,255,255,.03), 0 20px 44px -26px rgba(0,0,0,.85);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--ink);color:var(--text);font-family:'Inter',system-ui,sans-serif;-webkit-font-smoothing:antialiased;}
+  body{padding:clamp(14px,2.4vw,30px);}
+  .wrap{max-width:1280px;margin:0 auto;}
+  .eyebrow{font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--cyan);display:flex;align-items:center;gap:10px;}
+  .eyebrow::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,var(--line),transparent);}
+  h1{font-family:'Space Grotesk',sans-serif;font-weight:600;letter-spacing:-.02em;font-size:clamp(21px,3.2vw,31px);margin:.4em 0 .15em;line-height:1.12;}
+  h1 .thin{color:var(--muted);font-weight:400;}
+  .lede{color:var(--muted);max-width:74ch;font-size:13.5px;line-height:1.55;}
+  .lede b{color:var(--cyan);font-weight:600;} .lede i{color:var(--coral);font-style:normal;font-weight:600;} .lede u{color:var(--violet);text-decoration:none;font-weight:600;}
+
+  .grid{display:grid;grid-template-columns:1.5fr 1fr;gap:16px;margin-top:18px;align-items:start;}
+  @media(max-width:900px){.grid{grid-template-columns:1fr;}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);overflow:hidden;}
+  .cap{font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.15em;text-transform:uppercase;color:var(--faint);padding:13px 16px 0;display:flex;justify-content:space-between;align-items:center;}
+  .cap .tag{color:var(--muted);}
+  #stageWrap{position:relative;}
+  #stage{display:block;width:100%;height:auto;cursor:grab;touch-action:none;border-radius:0 0 14px 14px;background:radial-gradient(120% 92% at 50% 6%, #161a27 0%, #0d1018 74%);}
+  #stage.grab{cursor:grabbing;}
+  .hint{position:absolute;left:16px;bottom:11px;font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--faint);pointer-events:none;letter-spacing:.02em;}
+  .side{display:flex;flex-direction:column;gap:16px;}
+  .body{padding:14px 16px 18px;}
+
+  .euler-lab{display:flex;justify-content:center;gap:8px;font-size:10px;color:var(--faint);font-family:'JetBrains Mono';letter-spacing:.04em;margin-bottom:2px;}
+  .euler-lab span{flex:1;text-align:center;}
+  .euler{display:flex;align-items:center;justify-content:center;gap:8px;font-family:'JetBrains Mono';font-size:26px;font-weight:700;margin-bottom:4px;}
+  .euler .v{color:var(--gold);} .euler .e{color:var(--edge);} .euler .f{color:var(--cyan);} .euler .op{color:var(--muted);font-weight:400;} .euler .res{color:#fff;text-shadow:0 0 14px rgba(255,255,255,.45);}
+  .chi-note{text-align:center;font-size:11.5px;color:var(--muted);margin-top:8px;padding-top:9px;border-top:1px dashed var(--line);}
+  .chi-note b{color:var(--text);font-family:'JetBrains Mono';}
+
+  .row{display:flex;align-items:baseline;justify-content:space-between;font-size:12.5px;margin:7px 0;}
+  .row .k{color:var(--muted);} .row .val{font-family:'JetBrains Mono';font-weight:700;}
+  .bar{height:9px;border-radius:6px;background:var(--ink);border:1px solid var(--line);overflow:hidden;margin:5px 0 2px;}
+  .bar i{display:block;height:100%;border-radius:6px;transition:width .25s;}
+  .sum{margin-top:11px;padding-top:10px;border-top:1px dashed var(--line);text-align:center;font-family:'JetBrains Mono';font-size:13px;}
+  .sum .ok{color:var(--cyan);font-weight:700;}
+  .small{font-size:11px;color:var(--muted);line-height:1.5;margin-top:7px;}
+
+  .vsel{font-size:11.5px;color:var(--muted);margin-bottom:8px;}
+  .vsel b{color:var(--gold);font-family:'JetBrains Mono';}
+  .defeq{font-family:'JetBrains Mono';font-size:12.5px;text-align:center;margin:8px 0;}
+  .defeq .d{color:var(--coral);font-weight:700;}
+  .gline{margin-top:10px;padding-top:9px;border-top:1px dashed var(--line);font-size:11.5px;color:var(--muted);text-align:center;}
+  .gline .g{color:var(--violet);font-weight:700;font-family:'JetBrains Mono';}
+
+  #genusWrap{padding:8px 14px 14px;}
+  #genus{display:block;width:100%;height:auto;margin-bottom:8px;}
+  .gbtns{display:flex;gap:6px;flex-wrap:wrap;}
+  .gbtns button{flex:1;min-width:44px;}
+  .gbf{text-align:center;font-family:'JetBrains Mono';font-size:13.5px;margin-top:10px;}
+  .gbf .chi{color:var(--gold);font-weight:700;}
+
+  .controls{margin-top:16px;background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:15px 16px;}
+  .ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:16px 22px;}
+  .lab{font-family:'JetBrains Mono';font-size:10px;letter-spacing:.13em;text-transform:uppercase;color:var(--faint);margin-bottom:9px;}
+  .btns{display:flex;gap:7px;flex-wrap:wrap;}
+  button{font-family:'Inter';font-size:12px;font-weight:500;color:var(--text);background:var(--panel-2);border:1px solid var(--line);border-radius:8px;padding:7px 11px;cursor:pointer;transition:.15s;}
+  button:hover{border-color:var(--cyan);color:#fff;}
+  button.on{background:var(--cyan-dim);border-color:rgba(70,214,194,.5);color:var(--cyan);font-weight:600;}
+  button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px;}
+  .slider{display:flex;align-items:center;gap:9px;}
+  .slider .nm{font-family:'JetBrains Mono';font-size:11px;color:var(--cyan);width:74px;flex:none;}
+  input[type=range]{-webkit-appearance:none;appearance:none;flex:1;height:4px;border-radius:3px;background:linear-gradient(90deg,var(--cyan),var(--line));outline:none;}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:15px;height:15px;border-radius:50%;background:#fff;border:3px solid var(--cyan);cursor:grab;box-shadow:0 2px 6px rgba(0,0,0,.5);}
+  input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;background:#fff;border:3px solid var(--cyan);}
+  .togs{display:flex;flex-direction:column;gap:7px;}
+  .tog{display:flex;align-items:center;gap:9px;font-size:12px;color:var(--muted);cursor:pointer;user-select:none;}
+  .tog input{appearance:none;width:32px;height:18px;border-radius:999px;background:var(--line);position:relative;cursor:pointer;transition:.18s;flex:none;}
+  .tog input:checked{background:var(--cyan);}
+  .tog input::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:.18s;}
+  .tog input:checked::after{transform:translateX(14px);}
+  footer{margin-top:18px;font-size:11px;color:var(--faint);line-height:1.65;text-align:center;}
+  @media (prefers-reduced-motion: reduce){*{transition:none!important;}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">정사영 · 공간도형 · 구면기하 · 위상수학</div>
+    <h1>다면체를 구면에 투영하면 <span class="thin">오일러 표수가 드러난다</span></h1>
+    <p class="lede">볼록다면체를 내부 점 O에서 단위구로 <b>중심투영</b>하면 모서리는 대원호, 면은 구면다각형이 됩니다. <b>Girard 정리</b>로 구면다각형 넓이를 모두 더하면 <b>4π</b>가 되고 정리하면 <b>V−E+F=2</b>. 같은 4π를 <i>꼭짓점의 각결손</i>(Descartes)으로도 얻으며, 각결손은 그 꼭짓점 <u>법선이 그리는 구면다각형 넓이</u>(Gauss 사상)와 같습니다 — 곡률을 정점에 모은 이산 <b>Gauss–Bonnet</b> ∫K dA = 2πχ.</p>
+  </header>
+
+  <div class="grid">
+    <section class="card">
+      <div class="cap"><span>중심투영 무대 · Central Projection</span><span class="tag" id="solidTag">정육면체</span></div>
+      <div id="stageWrap">
+        <canvas id="stage" width="740" height="600"></canvas>
+        <div class="hint">드래그 = 회전 · 슬라이더 = 구면으로 부풀리기 · 꼭짓점 탭 = 각결손</div>
+      </div>
+    </section>
+
+    <div class="side">
+      <section class="card">
+        <div class="cap"><span>오일러 표수</span><span class="tag">χ</span></div>
+        <div class="body">
+          <div class="euler-lab"><span>꼭짓점</span><span></span><span>모서리</span><span></span><span>면</span></div>
+          <div class="euler"><span class="v" id="cV">8</span><span class="op">−</span><span class="e" id="cE">12</span><span class="op">+</span><span class="f" id="cF">6</span><span class="op">=</span><span class="res" id="cChi">2</span></div>
+          <div class="chi-note">오일러 표수 χ = <b id="chiVal">2</b> · 모양이 변해도 불변인 위상 불변량</div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="cap"><span>구면 분할 · Girard</span><span class="tag">ΣAₖ</span></div>
+        <div class="body">
+          <div class="row"><span class="k">단위구 전체 넓이</span><span class="val">4π</span></div>
+          <div class="row"><span class="k">구면다각형 넓이 합 ΣAₖ</span><span class="val" id="girSum" style="color:var(--cyan)">4.000π</span></div>
+          <div class="bar"><i id="girBar" style="width:100%;background:linear-gradient(90deg,#5fe6d3,var(--cyan))"></i></div>
+          <div class="sum">ΣAₖ = <span class="ok">4π</span> → 2πV − 2πE + 2πF = 4π</div>
+          <div class="small">각 면 Aₖ = (구면 내각 합) − (nₖ−2)π · 구면 초과가 곧 넓이.</div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="cap"><span>각결손 · Descartes</span><span class="tag">Σδᵥ</span></div>
+        <div class="body">
+          <div class="vsel">선택 꼭짓점 <b id="vIdx">v0</b> · 면각 합 <span id="angSum">270</span>° · 각결손 δ = <span id="defDeg" style="color:var(--coral);font-family:'JetBrains Mono'">90</span>°</div>
+          <div class="defeq">δᵥ = 2π − Σ(면각) · <span class="d" id="defSum">Σδᵥ = 4.000π</span></div>
+          <div class="bar"><i id="defBar" style="width:100%;background:linear-gradient(90deg,#f7976f,var(--coral))"></i></div>
+          <div class="gline">Gauss 사상: 이 꼭짓점 법선이 그리는 구면다각형 넓이 = <span class="g" id="gaussArea">90°</span> = δᵥ</div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="cap"><span>위상 일반화 · Gauss–Bonnet</span><span class="tag">2−2g</span></div>
+        <div id="genusWrap">
+          <canvas id="genus" width="380" height="116"></canvas>
+          <div class="gbtns">
+            <button class="on" data-g="0">구 g=0</button>
+            <button data-g="1">원환면 g=1</button>
+            <button data-g="2">g=2</button>
+            <button data-g="3">g=3</button>
+          </div>
+          <div class="gbf">V − E + F = 2 − 2g = <span class="chi" id="genusChi">2</span> = (1/2π)∫K dA</div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <div class="controls">
+    <div class="ctl">
+      <div>
+        <div class="lab">정다면체</div>
+        <div class="btns" id="solidBtns">
+          <button data-s="tetra">정사면체</button>
+          <button class="on" data-s="cube">정육면체</button>
+          <button data-s="octa">정팔면체</button>
+          <button data-s="dodeca">정십이면체</button>
+          <button data-s="icosa">정이십면체</button>
+        </div>
+      </div>
+      <div>
+        <div class="lab">구면으로 부풀리기 — <span id="morphR" style="font-family:'JetBrains Mono';color:var(--cyan)">0%</span></div>
+        <div class="slider"><span class="nm">다면체→구</span><input type="range" id="morph" min="0" max="100" value="0"></div>
+        <div class="btns" style="margin-top:9px;"><button id="anim">▶ 투영 애니메이션</button></div>
+      </div>
+      <div>
+        <div class="lab">표시 옵션</div>
+        <div class="togs">
+          <label class="tog"><input type="checkbox" id="tRay">중심 O 투영 광선</label>
+          <label class="tog"><input type="checkbox" id="tFace" checked>면 채우기</label>
+          <label class="tog"><input type="checkbox" id="tGauss" checked>선택 꼭짓점 법선(Gauss)</label>
+          <label class="tog"><input type="checkbox" id="tWire" checked>단위구 와이어</label>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer>시안=면/구면다각형 · 금색=선택 꼭짓점 · 코랄=각결손 · 보라=법선(Gauss 사상). Girard로 더한 4π(면)와 Descartes로 더한 4π(꼭짓점)는 같은 구의 넓이를 두 방식으로 분배한 것이며, 둘 다 2πχ.</footer>
+</div>
+
+<script>
+"use strict";
+(function(){
+const TAU=Math.PI*2, R2D=180/Math.PI, PHI=(1+Math.sqrt(5))/2, RAD=2.35;
+
+/* ---------- vector helpers ---------- */
+const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+const add=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]];
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const scl=(a,s)=>[a[0]*s,a[1]*s,a[2]*s];
+const len=a=>Math.hypot(a[0],a[1],a[2]);
+const unit=a=>{const n=len(a)||1;return [a[0]/n,a[1]/n,a[2]/n];};
+const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
+const clamp=(x,a,b)=>x<a?a:x>b?b:x;
+const ang=(u,w)=>Math.acos(clamp(dot(unit(u),unit(w)),-1,1));
+
+/* ---------- seed polyhedra (verified) ---------- */
+const SEEDS={
+  tetra:{V:[[1,1,1],[1,-1,-1],[-1,1,-1],[-1,-1,1]],F:[[0,1,2],[0,2,3],[0,3,1],[1,3,2]]},
+  cube:{V:[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]],
+    F:[[0,1,2,3],[4,5,6,7],[0,1,5,4],[2,3,7,6],[1,2,6,5],[0,3,7,4]]},
+  octa:{V:[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]],
+    F:[[0,2,4],[2,1,4],[1,3,4],[3,0,4],[2,0,5],[1,2,5],[3,1,5],[0,3,5]]},
+  icosa:{V:[[-1,PHI,0],[1,PHI,0],[-1,-PHI,0],[1,-PHI,0],[0,-1,PHI],[0,1,PHI],[0,-1,-PHI],[0,1,-PHI],[PHI,0,-1],[PHI,0,1],[-PHI,0,-1],[-PHI,0,1]],
+    F:[[0,11,5],[0,5,1],[0,1,7],[0,7,10],[0,10,11],[1,5,9],[5,11,4],[11,10,2],[10,7,6],[7,1,8],[3,9,4],[3,4,2],[3,2,6],[3,6,8],[3,8,9],[4,9,5],[2,4,11],[6,2,10],[8,6,7],[9,8,1]]}
+};
+function orderFan(center, idxs, pts){            // order a set of directions cyclically around `center`
+  const n=unit(center); let ref=Math.abs(n[0])<0.9?[1,0,0]:[0,1,0];
+  const t1=unit(sub(ref,scl(n,dot(ref,n)))), t2=cross(n,t1);
+  return idxs.slice().sort((a,b)=>{
+    const ca=sub(pts[a],scl(n,dot(pts[a],n))), cb=sub(pts[b],scl(n,dot(pts[b],n)));
+    return Math.atan2(dot(ca,t2),dot(ca,t1))-Math.atan2(dot(cb,t2),dot(cb,t1));
+  });
+}
+function buildDual(p){                            // dodecahedron = dual of icosahedron
+  const dV=p.F.map(f=>{let c=[0,0,0];f.forEach(i=>c=add(c,p.V[i]));return unit(scl(c,1/f.length));});
+  const dF=[];
+  for(let vi=0;vi<p.V.length;vi++){
+    const incid=[]; p.F.forEach((f,fi)=>{if(f.includes(vi))incid.push(fi);});
+    dF.push(orderFan(p.V[vi],incid,dV));
+  }
+  return {V:dV,F:dF};
+}
+SEEDS.dodeca=buildDual(SEEDS.icosa);
+
+/* ---------- build full geometry for one solid ---------- */
+function buildSolid(name){
+  const s=SEEDS[name];
+  const Vsph=s.V.map(v=>scl(unit(v),RAD));        // sphere positions (morph=1 target)
+  const mx=Math.max(...s.V.map(v=>len(v)));
+  const Vraw=s.V.map(v=>scl(v,RAD/mx));           // original shape scaled to same bounding sphere (morph=0)
+  const V=Vsph;                                    // angles/normals computed from sphere positions
+  const F=s.F.map(f=>f.slice());
+  const eset=new Set();
+  F.forEach(f=>{for(let i=0;i<f.length;i++){const a=f[i],b=f[(i+1)%f.length];eset.add(Math.min(a,b)+'_'+Math.max(a,b));}});
+  const E=[...eset].map(x=>x.split('_').map(Number));
+  const inc=V.map(()=>[]); F.forEach((f,fi)=>f.forEach(vi=>inc[vi].push(fi)));
+  const fn=F.map(f=>{                              // outward face normals
+    let c=[0,0,0];f.forEach(i=>c=add(c,V[i]));
+    let nn=unit(cross(sub(V[f[1]],V[f[0]]),sub(V[f[2]],V[f[0]])));
+    return dot(nn,unit(c))<0?scl(nn,-1):nn;
+  });
+  const defect=V.map((v,vi)=>{                     // Descartes angular defect
+    let aSum=0;
+    inc[vi].forEach(fi=>{const f=F[fi],k=f.indexOf(vi);
+      aSum+=ang(sub(V[f[(k-1+f.length)%f.length]],v), sub(V[f[(k+1)%f.length]],v));});
+    return {angSum:aSum, defect:TAU/2*2 - aSum};   // 2π − Σθ
+  });
+  const sphArea=F.map(f=>{                         // Girard spherical-polygon area
+    const P=f.map(i=>unit(V[i])), n=P.length; let s2=0;
+    for(let i=0;i<n;i++){const c=P[i],pr=P[(i-1+n)%n],nx=P[(i+1)%n];
+      s2+=ang(sub(pr,scl(c,dot(pr,c))), sub(nx,scl(c,dot(nx,c))));}
+    return s2-(n-2)*Math.PI;
+  });
+  return {name,V,Vsph,Vraw,F,E,inc,fn,defect,sphArea};
+}
+
+/* ---------- central state ---------- */
+const S={ name:'cube', geo:buildSolid('cube'),
+  yaw:0.62, pitch:-0.34, morph:0, morphTarget:0,
+  selV:0, genus:0, opt:{ray:false,face:true,gauss:true,wire:true},
+  dirty:true, genusDirty:true };
+
+/* ---------- canvas / sizing ---------- */
+const stage=document.getElementById('stage'), sx=stage.getContext('2d');
+const genusC=document.getElementById('genus'), gx=genusC.getContext('2d');
+let SW=740, SH=600, DPR=1;
+function fit(cv,ctx,w,h){DPR=Math.min(window.devicePixelRatio||1,2);cv.width=Math.round(w*DPR);cv.height=Math.round(h*DPR);cv.style.height=h+'px';ctx.setTransform(DPR,0,0,DPR,0,0);}
+function resize(){
+  const w=Math.max(280,(stage.parentElement.getBoundingClientRect().width)||740);
+  SW=Math.round(w); SH=Math.round(SW*600/740); fit(stage,sx,SW,SH);
+  const gw=Math.max(240,(genusC.parentElement.getBoundingClientRect().width||356)-28);
+  fit(genusC,gx,gw,Math.round(gw*0.305));
+  S.dirty=true; S.genusDirty=true;
+}
+
+/* ---------- camera ---------- */
+function rotY(a){const c=Math.cos(a),s=Math.sin(a);return [[c,0,s],[0,1,0],[-s,0,c]];}
+function rotX(a){const c=Math.cos(a),s=Math.sin(a);return [[1,0,0],[0,c,-s],[0,s,c]];}
+function mul(A,B){const M=[[0,0,0],[0,0,0],[0,0,0]];for(let i=0;i<3;i++)for(let j=0;j<3;j++){let s=0;for(let k=0;k<3;k++)s+=A[i][k]*B[k][j];M[i][j]=s;}return M;}
+function ap(M,p){return [M[0][0]*p[0]+M[0][1]*p[1]+M[0][2]*p[2], M[1][0]*p[0]+M[1][1]*p[1]+M[1][2]*p[2], M[2][0]*p[0]+M[2][1]*p[1]+M[2][2]*p[2]];}
+let CAM=mul(rotX(S.pitch),rotY(S.yaw));
+function camUpdate(){CAM=mul(rotX(S.pitch),rotY(S.yaw));}
+function project(p){const c=ap(CAM,p); const r=Math.min(SW,SH)/2-34, sc=r/(RAD*1.5); return {x:SW/2+c[0]*sc, y:SH/2-c[1]*sc, z:c[2]};}
+// morph: lerp from Vraw (original shape) to Vsph (sphere) per vertex index
+const pm=(p,vi)=>project(vi!=null?mix(S.geo.Vraw[vi],S.geo.Vsph[vi],S.morph):p);
+
+/* ---------- draw stage ---------- */
+function draw(){
+  const g=S.geo;
+  sx.clearRect(0,0,SW,SH);
+  const O=project([0,0,0]);
+
+  if(S.opt.wire && S.morph>0.02){                  // unit-sphere wireframe
+    sx.strokeStyle='rgba(210,216,230,'+(0.05+S.morph*0.06)+')'; sx.lineWidth=1;
+    for(let k=-2;k<=2;k++){const ph=k/3*Math.PI/2, rr=Math.cos(ph)*RAD, zz=Math.sin(ph)*RAD;
+      sx.beginPath();for(let i=0;i<=48;i++){const a=i/48*TAU,P=project([rr*Math.cos(a),zz,rr*Math.sin(a)]);i?sx.lineTo(P.x,P.y):sx.moveTo(P.x,P.y);}sx.stroke();}
+    for(let k=0;k<6;k++){const lon=k/6*Math.PI;
+      sx.beginPath();for(let i=0;i<=48;i++){const a=i/48*TAU,P=project([RAD*Math.cos(a)*Math.cos(lon),RAD*Math.sin(a),RAD*Math.cos(a)*Math.sin(lon)]);i?sx.lineTo(P.x,P.y):sx.moveTo(P.x,P.y);}sx.stroke();}
+  }
+
+  if(S.opt.ray){                                   // projection rays from O
+    sx.strokeStyle='rgba(157,131,255,.22)';sx.lineWidth=1;
+    g.V.forEach((v,vi)=>{const P=pm(v,vi);sx.beginPath();sx.moveTo(O.x,O.y);sx.lineTo(P.x,P.y);sx.stroke();});
+  }
+
+  // faces back-to-front
+  const order=g.F.map((f,fi)=>{let c=[0,0,0];f.forEach(i=>c=add(c,mix(g.Vraw[i],g.Vsph[i],S.morph)));return {fi,z:ap(CAM,scl(c,1/f.length))[2]};}).sort((a,b)=>a.z-b.z);
+  order.forEach(({fi})=>{
+    const f=g.F[fi], camN=ap(CAM,g.fn[fi]), front=camN[2]>0, seg=S.morph>0.01?9:1;
+    const path=[];
+    for(let i=0;i<f.length;i++){
+      const ia=f[i], ib=f[(i+1)%f.length];
+      const a3=mix(g.Vraw[ia],g.Vsph[ia],S.morph), b3=mix(g.Vraw[ib],g.Vsph[ib],S.morph);
+      for(let s=0;s<seg;s++) path.push(project(mix(a3,b3,s/seg)));
+    }
+    if(S.opt.face){
+      sx.fillStyle=front?'rgba(70,214,194,.16)':'rgba(70,214,194,.05)';
+      sx.beginPath();path.forEach((P,i)=>i?sx.lineTo(P.x,P.y):sx.moveTo(P.x,P.y));sx.closePath();sx.fill();
+    }
+    sx.strokeStyle=front?'rgba(210,216,230,.85)':'rgba(210,216,230,.26)'; sx.lineWidth=front?1.6:1;
+    sx.beginPath();path.forEach((P,i)=>i?sx.lineTo(P.x,P.y):sx.moveTo(P.x,P.y));sx.closePath();sx.stroke();
+  });
+
+  // Gauss image of selected vertex (face normals → spherical polygon)
+  if(S.opt.gauss){
+    const ns=orderFan(g.V[S.selV], g.inc[S.selV].map((_,i)=>i), g.inc[S.selV].map(fi=>g.fn[fi])).map(i=>g.inc[S.selV].map(fi=>g.fn[fi])[i]);
+    const Q=project([0,0,0]);
+    sx.strokeStyle='#9d83ff';sx.lineWidth=1.8;sx.beginPath();
+    for(let i=0;i<ns.length;i++){const A=ns[i],B=ns[(i+1)%ns.length];
+      for(let s=0;s<=10;s++){const q=project(scl(unit(mix(A,B,s/10)),RAD));(i===0&&s===0)?sx.moveTo(q.x,q.y):sx.lineTo(q.x,q.y);}}
+    sx.closePath();sx.stroke();
+    ns.forEach(nn=>{const P=project(scl(nn,RAD));
+      sx.strokeStyle='rgba(157,131,255,.3)';sx.lineWidth=1;sx.beginPath();sx.moveTo(Q.x,Q.y);sx.lineTo(P.x,P.y);sx.stroke();
+      sx.fillStyle='#9d83ff';sx.beginPath();sx.arc(P.x,P.y,3,0,TAU);sx.fill();});
+  }
+
+  // vertices
+  g.V.forEach((v,vi)=>{const P=project(mix(g.Vraw[vi],g.Vsph[vi],S.morph));
+    if(vi===S.selV){sx.fillStyle='#ffd16e';sx.beginPath();sx.arc(P.x,P.y,5.2,0,TAU);sx.fill();
+      sx.strokeStyle='rgba(255,209,110,.4)';sx.lineWidth=2;sx.beginPath();sx.arc(P.x,P.y,9,0,TAU);sx.stroke();}
+    else{sx.fillStyle='rgba(232,235,243,.9)';sx.beginPath();sx.arc(P.x,P.y,3,0,TAU);sx.fill();}});
+
+  // centre O
+  sx.strokeStyle='rgba(157,131,255,.7)';sx.lineWidth=1.3;sx.beginPath();
+  sx.moveTo(O.x-5,O.y);sx.lineTo(O.x+5,O.y);sx.moveTo(O.x,O.y-5);sx.lineTo(O.x,O.y+5);sx.stroke();
+  sx.fillStyle='#9d83ff';sx.font="600 10px 'JetBrains Mono', monospace";sx.textAlign='left';sx.fillText('O',O.x+7,O.y+10);
+}
+
+/* ---------- readouts ---------- */
+const $=id=>document.getElementById(id);
+const NAMES={tetra:'정사면체',cube:'정육면체',octa:'정팔면체',dodeca:'정십이면체',icosa:'정이십면체'};
+function readouts(){
+  const g=S.geo, V=g.V.length,E=g.E.length,F=g.F.length;
+  $('cV').textContent=V; $('cE').textContent=E; $('cF').textContent=F;
+  $('cChi').textContent=V-E+F; $('chiVal').textContent=V-E+F;
+  $('solidTag').textContent=NAMES[S.name];
+  const girSum=g.sphArea.reduce((a,b)=>a+b,0);
+  $('girSum').textContent=(girSum/Math.PI).toFixed(3)+'π';
+  $('girBar').style.width=clamp(girSum/(4*Math.PI)*100,0,100)+'%';
+  const d=g.defect[S.selV], defSum=g.defect.reduce((a,b)=>a+b.defect,0);
+  $('vIdx').textContent='v'+S.selV;
+  $('angSum').textContent=(d.angSum*R2D).toFixed(0);
+  $('defDeg').textContent=(d.defect*R2D).toFixed(0);
+  $('defSum').textContent='Σδᵥ = '+(defSum/Math.PI).toFixed(3)+'π';
+  $('defBar').style.width=clamp(defSum/(4*Math.PI)*100,0,100)+'%';
+  $('gaussArea').textContent=(d.defect*R2D).toFixed(0)+'°';
+}
+
+/* ---------- genus diagram ---------- */
+function drawGenus(){
+  const W=genusC.width/DPR, H=genusC.height/DPR; gx.clearRect(0,0,W,H);
+  const cy=H/2, bw=Math.min(W*0.7,260), bh=H*0.6, bx=W/2-bw/2, by=cy-bh/2, r=bh/2;
+  gx.beginPath();gx.moveTo(bx+r,by);gx.arcTo(bx+bw,by,bx+bw,by+bh,r);gx.arcTo(bx+bw,by+bh,bx,by+bh,r);gx.arcTo(bx,by+bh,bx,by,r);gx.arcTo(bx,by,bx+bw,by,r);gx.closePath();
+  gx.fillStyle='rgba(70,214,194,.07)';gx.fill();gx.strokeStyle='rgba(70,214,194,.8)';gx.lineWidth=2;gx.stroke();
+  if(S.genus>0){const hr=bh*0.22, gap=bw/(S.genus+1);
+    for(let i=0;i<S.genus;i++){gx.strokeStyle='rgba(157,131,255,.85)';gx.lineWidth=1.8;
+      gx.beginPath();gx.ellipse(bx+gap*(i+1),cy,hr*0.7,hr,0,0,TAU);gx.stroke();}}
+  gx.fillStyle='#565d70';gx.font="500 10px 'JetBrains Mono', monospace";gx.textAlign='center';
+  const nm=['구 (sphere)','원환면 (torus)','이중 원환면','삼중 원환면'][S.genus]||('종수 '+S.genus);
+  gx.fillText(nm+' · 손잡이 '+S.genus+'개', W/2, H-6);
+}
+
+/* ---------- render loop ---------- */
+function loop(){
+  if(Math.abs(S.morph-S.morphTarget)>0.001){ S.morph+=(S.morphTarget-S.morph)*0.18; S.dirty=true; }
+  else if(S.morph!==S.morphTarget){ S.morph=S.morphTarget; S.dirty=true; }
+  if(S.dirty){ camUpdate(); draw(); readouts(); S.dirty=false;
+    $('morphR').textContent=Math.round(S.morph*100)+'%'; $('morph').value=Math.round(S.morph*100); }
+  if(S.genusDirty){ drawGenus(); S.genusDirty=false; }
+  requestAnimationFrame(loop);
+}
+
+/* ---------- interaction ---------- */
+function setSolid(name){ S.name=name; S.geo=buildSolid(name); S.selV=0; S.dirty=true; }
+function selectAt(px,py){ const g=S.geo; let bi=-1,bd=420;
+  g.V.forEach((v,i)=>{const P=project(mix(g.Vraw[i],g.Vsph[i],S.morph)),dd=(P.x-px)**2+(P.y-py)**2; if(dd<bd){bd=dd;bi=i;}});
+  if(bi>=0){ S.selV=bi; S.dirty=true; } }
+
+let down=false, moved=false, dx0=0, dy0=0, lx=0, ly=0;
+stage.addEventListener('pointerdown',e=>{ e.preventDefault(); down=true; moved=false; dx0=lx=e.clientX; dy0=ly=e.clientY;
+  if(stage.setPointerCapture){try{stage.setPointerCapture(e.pointerId);}catch(_){}} stage.classList.add('grab'); });
+stage.addEventListener('pointermove',e=>{ if(!down)return;
+  if(!moved && Math.abs(e.clientX-dx0)+Math.abs(e.clientY-dy0)>4) moved=true;
+  if(moved){ S.yaw+=(e.clientX-lx)*0.008; S.pitch=clamp(S.pitch+(e.clientY-ly)*0.008,-1.45,1.45); lx=e.clientX; ly=e.clientY; S.dirty=true; } });
+stage.addEventListener('pointerup',e=>{ stage.classList.remove('grab');
+  if(down && !moved){ const r=stage.getBoundingClientRect(); selectAt(e.clientX-r.left, e.clientY-r.top); } down=false; });
+stage.addEventListener('pointercancel',()=>{ down=false; stage.classList.remove('grab'); });
+
+$('morph').addEventListener('input',e=>{ const v=(+e.target.value)/100; S.morph=v; S.morphTarget=v; S.dirty=true; });
+$('anim').addEventListener('click',()=>{ S.morphTarget = S.morphTarget>0.5?0:1; });
+
+document.querySelectorAll('#solidBtns button').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('#solidBtns button').forEach(x=>x.classList.remove('on')); b.classList.add('on'); setSolid(b.dataset.s); }));
+document.querySelectorAll('.gbtns button').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('.gbtns button').forEach(x=>x.classList.remove('on')); b.classList.add('on');
+  S.genus=+b.dataset.g; $('genusChi').textContent=2-2*S.genus; S.genusDirty=true; }));
+
+$('tRay').addEventListener('change',e=>{S.opt.ray=e.target.checked;S.dirty=true;});
+$('tFace').addEventListener('change',e=>{S.opt.face=e.target.checked;S.dirty=true;});
+$('tGauss').addEventListener('change',e=>{S.opt.gauss=e.target.checked;S.dirty=true;});
+$('tWire').addEventListener('change',e=>{S.opt.wire=e.target.checked;S.dirty=true;});
+
+window.addEventListener('resize',resize);
+
+/* ---------- start ---------- */
+resize();
+requestAnimationFrame(loop);
+if(document.fonts&&document.fonts.ready){document.fonts.ready.then(resize).catch(()=>{});}
+
+/* expose minimal hook for automated testing only (no effect on UX) */
+window.__viz={S,setSolid,selectAt,draw,resize,buildSolid};
+})();
+</script>
+</body>
+</html>
